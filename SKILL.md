@@ -60,6 +60,8 @@ How to fix, with code example.
 ### 1. Authentication & Sessions
 - [ ] Passwords stored with secure hash (bcrypt/argon2)?
 - [ ] JWT tokens with short expiration?
+- [ ] Browser sessions avoid JWT/access tokens in `localStorage` or `sessionStorage`?
+- [ ] Web session tokens use `HttpOnly`, `Secure`, `SameSite` cookies where possible?
 - [ ] Refresh tokens implemented correctly?
 - [ ] Brute force protection (rate limiting)?
 - [ ] Session fixation prevented?
@@ -170,6 +172,7 @@ How to fix, with code example.
 - Credential stuffing possible
 - Weak password policy
 - Insecure session management
+- Access/session tokens exposed to browser JavaScript storage
 
 ### A08: Software & Data Integrity
 **Check:**
