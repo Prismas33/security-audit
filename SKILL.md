@@ -1,14 +1,14 @@
 ---
 name: security-audit
-description: "Security auditing and pentesting skill. Use when asked 'analyze security', 'how would you attack', 'vulnerabilities', 'pentester mode', or 'security audit'."
+description: "Security audit and secure-change workflow. Use when asked about security, vulnerabilities, pentesting, authentication, sessions, JWT, cookies, credentials, CORS, sensitive data, security incident, or production security deployment."
 metadata:
   author: Prismas33
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
-# Security Audit
+# Security Audit and Secure Change
 
-Security auditing skill that analyzes code like a pentester, identifies vulnerabilities and suggests remediations.
+Security workflow that audits code like a pentester and prevents regressions while remediation is implemented and deployed.
 
 ---
 
@@ -21,6 +21,10 @@ Activate when user asks:
 - "Pentester mode"
 - "Find vulnerabilities in..."
 - "OWASP check"
+- "Fix this auth/session/CORS issue"
+- "Are credentials leaking?"
+- "Deploy this security fix"
+- "Security incident"
 
 ---
 
@@ -32,6 +36,81 @@ Think like an attacker:
 2. **Attack Vectors** - How can I exploit this?
 3. **Impact** - What can I achieve if I exploit?
 4. **Remediation** - How to fix?
+
+Then think like the operator who must safely ship the fix:
+5. **Contract mapping** - Which browser, proxy/CDN, frontend, API, mobile APK, and legacy clients depend on this behavior?
+6. **Regression proof** - What small test would prove the change works without breaking those clients?
+7. **Deployment proof** - What production header, health check, or flow proves the backend/frontend rollout is compatible?
+
+## 🚨 Security Change Mode
+
+Use this mode when the request asks to implement or deploy a security fix. Do not stop at a code patch.
+
+### 1. Classify the Change
+
+Treat these as **cross-layer security changes**:
+
+- authentication, JWT, cookies, refresh tokens, logout, password reset;
+- credentials in URLs, browser storage, logs, errors, analytics, or `Referer`;
+- CORS, CSP, CSRF, proxy/CDN headers;
+- authorization/role checks;
+- uploads, encryption, secrets, payments, or webhooks.
+
+For a cross-layer change, map this contract before editing:
+
+| Layer | Verify |
+|---|---|
+| Browser/frontend | request method, `credentials`, storage, redirects, error handling |
+| API | request parsing, auth middleware, response/cookie headers, logout |
+| CORS/proxy/CDN | exact allowed origin, credentials header, `Vary: Origin`, HTTPS |
+| Native/APK/legacy | Bearer/API compatibility, WebView cookie behavior, update constraints |
+| Deployment | backend-first ordering, restart method, rollback path, health check |
+
+### 2. Mandatory Rules
+
+- Never place passwords, session tokens, access tokens, refresh tokens, API keys, or credentials in URLs.
+- Never store passwords in browser storage.
+- Do not store browser access/session tokens in `localStorage` or `sessionStorage` when an `HttpOnly` cookie session is feasible.
+- Do not log raw request bodies, authorization headers, cookies, provider errors, or unredacted exception objects.
+- Do not use `Access-Control-Allow-Origin: *` with credentials. Use explicit origins and `Access-Control-Allow-Credentials: true`.
+- Preserve an explicit compatibility path for native/legacy clients before replacing Bearer authentication.
+- Deploy the backend/API compatibility change before frontend code that requires it.
+- Do not claim a security fix is complete until its focused production validation has passed.
+
+### 3. Cookie Session Checklist
+
+When migrating web auth from Bearer/JWT in browser storage to cookies, verify every item:
+
+- [ ] Cookie is `HttpOnly`.
+- [ ] Cookie is `Secure` in production.
+- [ ] `SameSite=Lax` or `Strict` is deliberate and compatible with the flow.
+- [ ] Cookie path/domain are minimal and correct for the API host.
+- [ ] Frontend fetch uses `credentials: 'include'`.
+- [ ] API CORS has explicit frontend origin, `credentials: true`, and no wildcard origin.
+- [ ] Auth middleware accepts the cookie securely.
+- [ ] Login and token refresh set the cookie; logout clears the same cookie attributes.
+- [ ] State-changing cookie-authenticated endpoints have CSRF protection appropriate to the site architecture.
+- [ ] Native/APK/CLI Bearer support is retained or a tested migration path exists.
+
+### 4. Security Deployment Gate
+
+Before deploy:
+
+- [ ] Focused build/typecheck and relevant tests pass.
+- [ ] A rollback command/version is known.
+- [ ] API/backend deploy happens before the frontend if the frontend contract changed.
+- [ ] Production CORS origins match the real panel origin exactly.
+
+After deploy:
+
+- [ ] Health endpoint succeeds.
+- [ ] Browser preflight `OPTIONS` confirms expected origin, methods, headers, and credentials policy.
+- [ ] Login succeeds in a real browser.
+- [ ] URL bar, browser storage, and console are checked for sensitive data.
+- [ ] Logout and session expiry are checked.
+- [ ] A supported native/APK flow is smoke-tested when auth behavior changed.
+
+If a frontend deploy is already live and its API counterpart is not, prioritize restoring compatibility immediately: deploy the API fix or roll back the frontend.
 
 ### Expected Output
 For each vulnerability found:
@@ -66,6 +145,7 @@ How to fix, with code example.
 - [ ] Brute force protection (rate limiting)?
 - [ ] Session fixation prevented?
 - [ ] Logout invalidates server-side session?
+- [ ] Login, refresh, and logout are validated end-to-end with the deployed frontend and API?
 
 ### 2. Authorization
 - [ ] Permission checks on ALL endpoints?
@@ -90,6 +170,7 @@ How to fix, with code example.
 - [ ] CSRF tokens in forms?
 - [ ] SameSite cookies?
 - [ ] Origin/Referer verification?
+- [ ] Cookie-authenticated state-changing API routes protected against cross-site requests?
 
 ### 6. Sensitive Data
 - [ ] HTTPS enforced?
@@ -97,6 +178,8 @@ How to fix, with code example.
 - [ ] Hardcoded credentials in code?
 - [ ] Secrets in environment variables?
 - [ ] .env in .gitignore?
+- [ ] Query parameters, URL fragments, history, `Referer`, browser storage, and console checked for credentials/tokens?
+- [ ] Error logging redacts authorization, cookie, password, token, key, and secret fields?
 
 ### 7. Security Headers
 - [ ] X-Content-Type-Options: nosniff
@@ -111,6 +194,7 @@ How to fix, with code example.
 - [ ] Error messages don't reveal internal info?
 - [ ] API versioning?
 - [ ] CORS configured restrictively?
+- [ ] Credentialed CORS tested with the exact production origin and preflight request?
 
 ### 9. File Upload
 - [ ] File type validation (not just extension)?
@@ -226,6 +310,30 @@ gitleaks detect
 # General scan
 trivy fs .
 ```
+
+### Browser/API Contract Checks
+```bash
+# CORS preflight: replace the domain and origin with production values.
+curl -i -X OPTIONS https://api.example.com/auth/login \
+  -H "Origin: https://panel.example.com" \
+  -H "Access-Control-Request-Method: POST" \
+  -H "Access-Control-Request-Headers: content-type"
+
+# Find common credential leaks in source. Review matches before treating them as vulnerabilities.
+rg -n "(password|pass|token|access_token|refresh_token|authorization)=|localStorage.*(token|password)|console\\.(log|error).*?(token|password)" .
+```
+
+## 🧯 Incident Workflow
+
+For a suspected credential/session exposure:
+
+1. Contain: remove the active exposure, block unsafe URL/query handling, and stop raw sensitive logging.
+2. Assess: identify browser history, screenshots, logs, CDN/proxy, analytics, git, chat, backups, and client storage that may contain the secret.
+3. Rotate: change exposed passwords, signing secrets, API keys, and provider secrets as applicable.
+4. Remediate: fix the root cause across frontend, API, and infrastructure.
+5. Verify: run the deployment gate and document evidence, remaining risk, and rollback.
+
+Never place real credentials, tokens, or copied sensitive URLs in the incident report.
 
 ---
 
